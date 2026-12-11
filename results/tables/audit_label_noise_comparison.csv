@@ -1,0 +1,5 @@
+Skenario Pelatihan,Data Uji,Macro-F1,Weighted-F1,Balanced Acc,PR-AUC
+Dengan Sampel Noisy (Train Penuh),Test Penuh,0.6043 ± 0.0032,0.8258,0.6871,0.6172
+Tanpa Sampel Noisy (Train Bersih),Test Penuh,0.6034 ± 0.0121,0.825,0.682,0.619
+Dengan Sampel Noisy (Best Run),Test Bersih (Tanpa Noise),0.6235,0.8451,0.6899,0.6487
+Tanpa Sampel Noisy (Train Bersih),Test Bersih (Tanpa Noise),0.6199 ± 0.0118,0.8365,0.6916,0.653
