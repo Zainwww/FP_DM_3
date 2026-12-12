@@ -1,0 +1,5 @@
+Skenario,Data Uji,Macro-F1,Weighted-F1,PR-AUC,F1-Net
+Tanpa Filter Q&A (BERT-CNN-LSTM US),Test Penuh (2218),0.6161 ± 0.0056,0.8407,0.6106,0.2360
+Dengan Filter Q&A (BERT-CNN-LSTM US),Test Penuh (2218),0.6213 ± 0.0094,0.8494,0.6101,0.2400
+Tanpa Filter Q&A (Best Run),Test Tanpa Q&A (2209),0.6176,0.8383,0.6214,0.2308
+Dengan Filter Q&A (5 runs),Test Tanpa Q&A (2209),0.6226 ± 0.0096,0.8503,0.6104,0.2409

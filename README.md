@@ -26,15 +26,15 @@ Pembagian data memakai Group Split 80/10/10 berbasis `itemId` agar tidak ada pro
 
 | Split | Total | Negatif (0) | Netral (1) | Positif (2) | Noise Flag | `itemId` Unik |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Train Full (80% Asli) | 30.534 | 2.891 | 1.320 | 26.323 | - | 1.088 |
+| Train Full (80% Asli) | 30.534 | 2.891 | 1.320 | 26.323 | 735 | 1.088 |
 | Train (1:1:1 Undersampled) | 3.960 | 1.320 | 1.320 | 1.320 | 59 | 1.088 |
 | Validation (10% Asli) | 4.061 | 340 | 203 | 3.518 | 87 | 315 |
 | Test (10% Asli) | 2.218 | 289 | 110 | 1.819 | 62 | 318 |
-| **Total Unik (`df_model`)** | **36.813** | **3.520** | **1.633** | **31.660** | **-** | **1.721** |
+| **Total Unik (`df_model`)** | **36.813** | **3.520** | **1.633** | **31.660** | **884** | **1.721** |
 
 ## Alur Pipeline dan Arsitektur Multimodal
 
-Diagram alir berikut merangkum tahapan eksperimen dari data mentah hingga evaluasi akhir, termasuk dua cabang pemrosesan, pelatihan Full-Train, jalur integrasi model, serta slot plug-and-play untuk prediksi eksternal Qwen.
+Diagram alir berikut merangkum tahapan eksperimen dari data mentah hingga evaluasi akhir, termasuk cabang eksperimen lanjutan, dua skema integrasi, serta slot plug-and-play untuk prediksi eksternal Qwen.
 
 ```mermaid
 flowchart TD
@@ -46,9 +46,9 @@ flowchart TD
 
     E --> G["Cabang Teks (MAX_LEN = 64)"]
     F --> G
-    G --> G1["IndoBERT_BASE frozen (64 x 768)"]
+    G --> G1["IndoBERT_BASE frozen (64 x 768) & Partial FT Top-2"]
     G --> G2["Standard Embedding (dim 64 / 100 / 128)"]
-    G1 --> H["7 Arsitektur US (BO 10 trials + 5 runs) & Full-Train (Weighted CE / Focal Loss)"]
+    G1 --> H["7 Arsitektur US, Ordinal CORAL, Filter Q&A, & Full-Train (Weighted CE / Focal Loss)"]
     G2 --> H
 
     E --> J["Cabang Tabular (20 fitur, fit ketat di Train)"]
@@ -59,13 +59,13 @@ flowchart TD
     H --> K1["Intermediate Fusion: Concatenate & Gated Multimodal Unit (GMU)"]
     J2 --> K1
 
-    H --> K2["Late Fusion & Ensemble (OOF 5-fold GroupKFold di Val)"]
+    H --> K2["Late Fusion, Soft Voting, Stacking, & Temp Scaling (OOF 5-fold GroupKFold)"]
     J1 --> K2
     Q["Slot Plug-in Eksternal: Prediksi Qwen (val_probs_qwen_*.npy & test_probs_qwen_*.npy)"] -.-> K2
 
     K1 --> L["OOF Prior-Shift / Threshold Calibration"]
     K2 --> L
-    L --> M["Evaluasi Macro-F1, Uji Bootstrap & McNemar, t-SNE, & Audit Label Noise"]
+    L --> M["Evaluasi Macro-F1, Uji Bootstrap & McNemar, Audit Noise & 110 Netral"]
 ```
 
 ## Struktur Repositori
@@ -96,6 +96,7 @@ FP_DM_3/
     │   ├── tsne_3class_penultimate_test.png
     │   ├── ensemble_vs_fusion_calibration.png
     │   ├── ablation_3class_multimodal.png
+    │   ├── neutral_class_audit.png
     │   └── multimodal_3class_cm_prcurve.png
     ├── preds/
     │   ├── split_contract.npz
@@ -107,10 +108,14 @@ FP_DM_3/
         ├── paper_evaluation_3class_report.csv
         ├── best_hyperparameters_3class.csv
         ├── fulltrain_imbalance_comparison.csv
+        ├── ordinal_vs_ce_comparison.csv
+        ├── qa_filter_ablation.csv
         ├── ensemble_calibration_comparison.csv
         ├── statistical_significance_tests.csv
         ├── ablation_3class_summary.csv
-        └── audit_label_noise_comparison.csv
+        ├── audit_label_noise_comparison.csv
+        ├── neutral_class_error_audit.csv
+        └── neutral_class_subcategory_summary.csv
 ```
 
 ## Ringkasan Hasil Eksperimen
@@ -144,20 +149,28 @@ Tabel lengkap beserta hyperparameter optimal per model tersimpan di [`results/ta
 
 ![Visualisasi t-SNE 3 Kelas Standard Embedding vs IndoBERT](results/figures/tsne_3class_bert_vs_embedding.png)
 
-### 2. Blok 2: Pelatihan Full-Train (30.534 Baris) dan Intermediate Fusion
+### 2. Blok 2 dan Eksperimen Lanjutan: Full-Train, Partial Fine-Tuning, Ordinal CORAL, dan Filter Q&A
 
-Mempertahankan seluruh 30.534 baris latih meningkatkan kinerja tabular LightGBM dari `Macro-F1 = 0,3727` (US) menjadi `0,4014` (Full-Train dengan `class_weight="balanced"`). Pada cabang teks, `Full-Train BERT-GRU-CNN` dengan Focal Loss mencapai `Macro-F1 = 0,6163`, `Weighted-F1 = 0,8526`, dan `PR-AUC = 0,6206`. Untuk fusi fitur menengah pada data US, **Gated Multimodal Unit (GMU)** (`Macro-F1 = 0,6159`, `Balanced Acc = 0,6991`) bekerja lebih stabil daripada Concatenate Fusion (`Macro-F1 = 0,6091`, `Balanced Acc = 0,6764`).
+Mempertahankan seluruh 30.534 baris latih meningkatkan kinerja tabular LightGBM dari `Macro-F1 = 0,3727` (US) menjadi `0,4014` (Full-Train dengan `class_weight="balanced"`). Pada cabang teks, `Full-Train BERT-GRU-CNN` dengan Focal Loss mencapai `Macro-F1 = 0,6163`, `Weighted-F1 = 0,8526`, dan `PR-AUC = 0,6206`. Untuk fusi fitur menengah pada data US, Gated Multimodal Unit (`GMU`, `Macro-F1 = 0,6159`, `Balanced Acc = 0,6991`) bekerja lebih baik daripada Concatenate Fusion (`Macro-F1 = 0,6091`).
 
-| Skenario Full-Train (30.534 Train) | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC | F1-Neg | F1-Net | F1-Pos |
+Tiga eksperimen teks lanjutan di Bagian 7B memperlihatkan dinamika yang jelas:
+1. **Filter Q&A non-ulasan** menyaring 41 dari 3.960 baris Train US (1,04%) dan menaikkan `Macro-F1` model tunggal `BERT-CNN-LSTM` dari `0,6161 ± 0,0056` menjadi **`0,6213 ± 0,0094`** pada Test Penuh serta **`0,6226 ± 0,0096`** pada Test Tanpa Q&A (`Weighted-F1 = 0,8503`).
+2. **Partial Fine-Tuning IndoBERT** (`layer.10` dan `layer.11`, `lr = 2e-5`) memberi varians antar-run paling rendah (`Macro-F1 = 0,6028 ± 0,0025`, `Balanced Acc = 0,6943`), dan pada probabilitas rata-rata 5-run yang dikalibrasi prior (`tau = 0,25`) mencapai `Macro-F1 = 0,6265` (`PR-AUC = 0,6202`).
+3. **Ordinal CORAL Head** pada skema Full-Train mencetak error jarak rating terkecil (`MAE = 0,1926`, `Accuracy = 0,8789`), tetapi kelas `netral` kolaps (`F1-Net = 0,0000`) karena dua ambang kumulatifnya tertekan kelas mayoritas; pada skema US (`Macro-F1 = 0,5918`, `QWK = 0,6823`), skor masih tertinggal dari Cross-Entropy standar (`Macro-F1 = 0,6252`, `QWK = 0,7059`).
+
+| Skenario Full-Train & Teks Lanjutan | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC | F1-Neg | F1-Net | F1-Pos |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Full-Train BERT-LSTM-CNN (Weighted CE) | 0.6126 ± 0.0049 | 0.8501 ± 0.0087 | 0.6625 ± 0.0229 | 0.6108 ± 0.0072 | 0.7107 | 0.2166 | 0.9105 |
-| Full-Train BERT-LSTM-CNN (Focal Loss) | 0.6108 ± 0.0051 | 0.8445 ± 0.0153 | **0.6703 ± 0.0152** | 0.6093 ± 0.0085 | **0.7179** | 0.2116 | 0.9029 |
-| Full-Train BERT-GRU-CNN (Focal Loss) | **0.6163 ± 0.0102** | **0.8526 ± 0.0118** | 0.6666 ± 0.0195 | **0.6206 ± 0.0057** | 0.7058 | **0.2296** | **0.9136** |
+| Full-Train BERT-LSTM-CNN (Focal Loss) | 0.6108 ± 0.0051 | 0.8445 ± 0.0153 | 0.6703 ± 0.0152 | 0.6093 ± 0.0085 | **0.7179** | 0.2116 | 0.9029 |
+| Full-Train BERT-GRU-CNN (Focal Loss) | 0.6163 ± 0.0102 | **0.8526 ± 0.0118** | 0.6666 ± 0.0195 | **0.6206 ± 0.0057** | 0.7058 | 0.2296 | **0.9136** |
 | Full-Train GMU Multimodal (Focal Loss) | 0.6013 ± 0.0090 | 0.8349 ± 0.0114 | 0.6688 ± 0.0125 | 0.6021 ± 0.0111 | 0.6951 | 0.2141 | 0.8947 |
+| Partial Fine-Tune IndoBERT Top-2 (US) | 0.6028 ± 0.0025 | 0.8206 ± 0.0019 | **0.6943 ± 0.0064** | 0.6125 ± 0.0016 | 0.7129 | 0.2216 | 0.8740 |
+| Ordinal CORAL BERT-CNN-LSTM (US) | 0.5918 ± 0.0106 | 0.8451 ± 0.0103 | 0.6397 ± 0.0150 | 0.5893 ± 0.0064 | 0.7051 | 0.1617 | 0.9087 |
+| Filter Q&A BERT-CNN-LSTM (US) | **0.6213 ± 0.0094** | 0.8494 ± 0.0072 | 0.6825 ± 0.0225 | 0.6101 ± 0.0043 | 0.7164 | **0.2400** | 0.9073 |
 
-### 3. Blok 3: Late Fusion Ensemble vs Intermediate Fusion, Kalibrasi, dan Uji Signifikansi
+### 3. Blok 3: Late Fusion Ensemble, Temperature Scaling, Kalibrasi, dan Uji Signifikansi
 
-Penggabungan probabilitas akhir (*Late Fusion* dan *Multi-Model Ensemble*) mengungguli pendekatan fusi menengah. *Late Fusion* antara `BERT-CNN-LSTM` (`w = 0,96`) dan `LightGBM Full` (`w = 0,04`) meraih `Macro-F1 = 0,6235` sebelum kalibrasi dan `0,6311` sesudah kalibrasi. Pemenang akhir berdasarkan validasi silang `5-fold StratifiedGroupKFold` adalah `ensemble_soft_voting` (kombinasi `us_BERT__CNN-LSTM` `0,3999` dan `us_BERT__GRU-CNN` `0,6001`) dengan pengali kalibrasi `[0.55, 0.60, 1.00]`, yang menaikkan `Macro-F1` menjadi **0,6413**, `Weighted-F1` menjadi **0,8691**, `Accuracy` menjadi **0,8535**, serta `F1-Netral` dari `0,2446` ke **0,2658**.
+Temperature Scaling (`T = 0,677`) menurunkan OOF Validation NLL `ensemble_soft_voting` dari `0,4884` ke `0,4575`. Pada `Stacking LR` (`T = 0,951`), nilai NLL bertahan di `0,5865` sehingga meta-blending memilih `alpha_soft = 1,00`. Pada evaluasi OOF Validation, **`ensemble_soft_voting`** (bobot SLSQP: `bert_no_qa_us` `0,6299`, `us_BERT__GRU-CNN` `0,3701`) terpilih sebagai model final dengan OOF Val `Macro-F1 = 0,6225`. Dengan pengali `[0.75, 0.65, 1.00]`, model itu mencapai `Macro-F1 = 0,6387`, `Weighted-F1 = 0,8689`, `Accuracy = 0,8544`, dan `PR-AUC = 0,6244`. Sementara itu, pada tabel kalibrasi terpisah di [`results/tables/ensemble_calibration_comparison.csv`](results/tables/ensemble_calibration_comparison.csv), **GMU US terkalibrasi** (`[0.55, 0.75, 1.00]`) mencatat `Macro-F1 = 0,6372` dan **`F1-Netral = 0,2786`**. Pada sisi pemeringkatan probabilitas, **Stacking LR + Temp Scaling terkalibrasi** mencatat **`Macro PR-AUC = 0,6323`**.
 
 | Skenario Ablasi | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC | F1-Neg | F1-Net | F1-Pos |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -166,16 +179,17 @@ Penggabungan probabilitas akhir (*Late Fusion* dan *Multi-Model Ensemble*) mengu
 | 02 Tabular-Only (LightGBM Full-Train) | 0.4014 ± 0.0049 | 0.6140 ± 0.0073 | 0.5213 ± 0.0096 | 0.4442 ± 0.0024 | 0.3748 | 0.1492 | 0.6802 |
 | 01 Teks Saja (Embedding-LSTM-CNN US) | 0.5735 ± 0.0154 | 0.8020 ± 0.0193 | 0.6526 ± 0.0080 | 0.5815 ± 0.0073 | 0.6689 | 0.1916 | 0.8600 |
 | 01 Teks Saja (BERT-CNN-LSTM US) | 0.6161 ± 0.0056 | 0.8407 ± 0.0067 | 0.6864 ± 0.0104 | 0.6106 ± 0.0069 | 0.7152 | 0.2360 | 0.8972 |
-| 01 Teks Saja (Full-Train BERT-LSTM-CNN Focal) | 0.6108 ± 0.0051 | 0.8445 ± 0.0153 | 0.6703 ± 0.0152 | 0.6093 ± 0.0085 | 0.7179 | 0.2116 | 0.9029 |
+| 01 Teks Saja (Filter Q&A BERT-CNN-LSTM US) | 0.6213 ± 0.0094 | 0.8494 ± 0.0072 | 0.6825 ± 0.0225 | 0.6101 ± 0.0043 | 0.7164 | 0.2400 | 0.9073 |
+| 01 Teks Saja (Full-Train BERT-GRU-CNN Focal) | 0.6163 ± 0.0102 | 0.8526 ± 0.0118 | 0.6666 ± 0.0195 | 0.6206 ± 0.0057 | 0.7058 | 0.2296 | 0.9136 |
 | 03 Intermediate (Concat BERT-CNN-LSTM US) | 0.6091 ± 0.0141 | 0.8355 ± 0.0224 | 0.6764 ± 0.0110 | 0.6106 ± 0.0060 | 0.7042 | 0.2303 | 0.8929 |
 | 03 Intermediate (GMU BERT-CNN-LSTM US) | 0.6159 ± 0.0135 | 0.8333 ± 0.0118 | 0.6991 ± 0.0134 | 0.6094 ± 0.0084 | 0.7232 | 0.2378 | 0.8868 |
-| 03 Intermediate (Full-Train GMU Focal) | 0.6013 ± 0.0090 | 0.8349 ± 0.0114 | 0.6688 ± 0.0125 | 0.6021 ± 0.0111 | 0.6951 | 0.2141 | 0.8947 |
-| 04 Late Fusion (Soft Voting Text + LightGBM) | 0.6235 | 0.8480 | 0.6908 | 0.6199 | 0.7314 | 0.2356 | 0.9036 |
-| 04 Ensemble (Multi-Model Soft Voting Raw) | 0.6293 | 0.8497 | 0.7011 | **0.6286** | **0.7395** | 0.2446 | 0.9037 |
-| 04 Ensemble (Stacking LR Raw) | 0.6100 | 0.8177 | **0.7173** | 0.6262 | 0.7308 | 0.2322 | 0.8669 |
-| 05 Final (`ensemble_soft_voting` + Kalibrasi) | **0.6413** | **0.8691** | 0.6818 | **0.6286** | 0.7303 | **0.2658** | **0.9277** |
+| 04 Late Fusion (Soft Voting Text + LightGBM) | 0.6290 | 0.8499 | 0.6990 | 0.6248 | 0.7360 | 0.2463 | 0.9046 |
+| 04 Ensemble (Multi-Model Soft Voting Raw) | 0.6255 | 0.8506 | 0.6909 | 0.6235 | 0.7249 | 0.2444 | 0.9072 |
+| 04 Ensemble (Stacking LR + Temp Scaling Cal) | 0.6267 | 0.8376 | **0.7191** | **0.6323** | **0.7370** | **0.2542** | 0.8888 |
+| 04 Ensemble (Meta Soft+Stack Cal) | 0.6367 | 0.8637 | 0.6867 | 0.6245 | 0.7355 | 0.2537 | 0.9209 |
+| 05 Final (`ensemble_soft_voting` + Kalibrasi) | **0.6387** | **0.8689** | 0.6805 | 0.6244 | 0.7365 | 0.2525 | **0.9272** |
 
-Pada uji signifikansi statistik di [`results/tables/statistical_significance_tests.csv`](results/tables/statistical_significance_tests.csv), peningkatan dari `Best Ensemble (Raw)` ke `Best Ensemble (Calibrated)` mencatat uji McNemar `p = 0.0000` (`95 vs 18`), begitu pula terhadap `BERT-CNN-LSTM (US)` (`101 vs 21`, `p = 0.0000`, selisih Macro-F1 `+0,0161` dengan 95% CI Bootstrap `[-0.0001, +0.0331]`).
+Pada uji signifikansi statistik di [`results/tables/statistical_significance_tests.csv`](results/tables/statistical_significance_tests.csv), kenaikan dari `Best Ensemble (Raw)` ke `Best Ensemble (Calibrated)` mencatat uji McNemar `p = 0.0000` (`83 vs 11`), dan terhadap `Frozen BERT (US)` mencatat `101 vs 19` (`p = 0.0000`).
 
 ![Efek Kalibrasi Prior-Shift pada Fusion vs Ensemble](results/figures/ensemble_vs_fusion_calibration.png)
 
@@ -183,16 +197,22 @@ Pada uji signifikansi statistik di [`results/tables/statistical_significance_tes
 
 ![Confusion Matrix dan Kurva PR Model Final](results/figures/multimodal_3class_cm_prcurve.png)
 
-### 4. Blok 4: Audit Label Noise dan Error Analysis
+### 4. Blok 4: Audit Label Noise dan Audit 110 Sampel Kelas Netral
 
-Pengujian ulang dilakukan pada skenario pelatihan dengan dan tanpa sampel konflik rating dan teks (59 sampel di Train US, 62 di Test). Pada model Concatenate Fusion, tingkat kesalahan di sampel berlabel noise mencapai 62,90%, jauh di atas tingkat kesalahan sampel bersih sebesar 17,86%. Saat `ensemble_soft_voting` terkalibrasi dievaluasi pada Test Set bersih tanpa sampel noise (2.156 ulasan), `Macro-F1` naik dari 0,6413 ke **0,6576** dan `Macro PR-AUC` naik dari 0,6286 ke **0,6595**.
+Pada model Concatenate Fusion, tingkat kesalahan di sampel berlabel noise mencapai 62,90%, jauh di atas tingkat kesalahan sampel bersih sebesar 17,86%. Saat `ensemble_soft_voting` terkalibrasi diuji pada Test Set bersih tanpa sampel noise (2.156 ulasan), `Macro-F1` naik dari 0,6387 ke **0,6546** dan `Macro PR-AUC` naik dari 0,6244 ke **0,6545**.
 
-| Skenario Pelatihan (Concatenate Fusion) | Data Uji | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| Dengan Sampel Noisy (Train Penuh) | Test Penuh | 0.6091 ± 0.0141 | 0.8355 | 0.6764 | 0.6106 |
-| Tanpa Sampel Noisy (Train Bersih) | Test Penuh | 0.6064 ± 0.0133 | 0.8295 | 0.6846 | 0.6106 |
-| Dengan Sampel Noisy (Best Run) | Test Bersih (Tanpa Noise) | **0.6333** | **0.8525** | 0.6934 | **0.6504** |
-| Tanpa Sampel Noisy (Train Bersih) | Test Bersih (Tanpa Noise) | 0.6225 ± 0.0137 | 0.8405 | **0.6935** | 0.6389 |
+Audit khusus pada seluruh **110 sampel `rating == 3`** di Test Set ([`results/tables/neutral_class_subcategory_summary.csv`](results/tables/neutral_class_subcategory_summary.csv)) menjelaskan mengapa batas atas `F1-Netral` rendah. Sebanyak **43,64%** (`48` sampel) berupa ulasan campuran `mixed_kontras`, dan di subkategori ini model final benar `45,83%`. Sebaliknya, **20,00%** (`22` sampel) berisi teks pujian murni `positif_pelit_bintang` sehingga `17/22` sampelnya diprediksi positif oleh model. Sisanya terbagi ke `netral_lainnya` (`21,82%`), `pertanyaan_qa` (`5,45%`), `komplain_sungkan` (`4,55%`), dan `noise_pendek` (`4,55%`).
+
+| Subkategori Kelas Netral Test (`n = 110`) | Jumlah | Proporsi (%) | Pred Negatif | Pred Netral (Benar) | Pred Positif | Recall Subkategori (%) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mixed_kontras` | 48 | 43.64% | 10 | 22 | 16 | 45.83% |
+| `netral_lainnya` | 24 | 21.82% | 8 | 10 | 6 | 41.67% |
+| `positif_pelit_bintang` | 22 | 20.00% | 3 | 2 | 17 | 9.09% |
+| `pertanyaan_qa` | 6 | 5.45% | 3 | 3 | 0 | **50.00%** |
+| `komplain_sungkan` | 5 | 4.55% | 2 | 1 | 2 | 20.00% |
+| `noise_pendek` | 5 | 4.55% | 2 | 0 | 3 | 0.00% |
+
+![Audit Subkategori 110 Sampel Kelas Netral di Test Set](results/figures/neutral_class_audit.png)
 
 ## Integrasi Plug-and-Play Backbone Qwen
 

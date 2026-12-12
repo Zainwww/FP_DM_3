@@ -1,0 +1,4 @@
+Model,Macro-F1,Weighted-F1,Balanced Acc,PR-AUC,F1-Net,MAE (lebih kecil lebih baik),QWK (lebih besar lebih baik)
+"Cross-Entropy BERT-CNN-LSTM (US, 5-run blend)",0.6252,0.8484,0.6947,0.6188,0.2440,0.2227,0.7059
+"Ordinal CORAL BERT-CNN-LSTM (US, 5 runs)",0.5918 ± 0.0106,0.8451,0.6397,0.5893,0.1617,0.2319 ± 0.0203,0.6823 ± 0.0238
+"Ordinal CORAL BERT-CNN-LSTM (Full-Train, 5 runs)",0.5522 ± 0.0043,0.8627,0.6083,0.6000,0.0000,0.1926 ± 0.0089,0.6969 ± 0.0115

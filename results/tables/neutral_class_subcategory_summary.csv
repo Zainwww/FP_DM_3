@@ -1,0 +1,7 @@
+Subkategori,Jumlah,Proporsi (%),Pred Negatif,Pred Netral (Benar),Pred Positif,Recall Subkategori (%)
+positif_pelit_bintang,22,20.0,3,2,17,9.09
+mixed_kontras,48,43.64,10,22,16,45.83
+komplain_sungkan,5,4.55,2,1,2,20.0
+pertanyaan_qa,6,5.45,3,3,0,50.0
+noise_pendek,5,4.55,2,0,3,0.0
+netral_lainnya,24,21.82,8,10,6,41.67

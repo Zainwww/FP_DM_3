@@ -26,11 +26,11 @@ The data is split 80/10/10 by `itemId` using Group Split so no product appears i
 
 | Split | Total | Negative (0) | Neutral (1) | Positive (2) | Noise Flag | Unique `itemId` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Train Full (80% Original) | 30,534 | 2,891 | 1,320 | 26,323 | - | 1,088 |
+| Train Full (80% Original) | 30,534 | 2,891 | 1,320 | 26,323 | 735 | 1,088 |
 | Train (1:1:1 Undersampled) | 3,960 | 1,320 | 1,320 | 1,320 | 59 | 1,088 |
 | Validation (10% Original) | 4,061 | 340 | 203 | 3,518 | 87 | 315 |
 | Test (10% Original) | 2,218 | 289 | 110 | 1,819 | 62 | 318 |
-| **Unique Total (`df_model`)** | **36,813** | **3,520** | **1,633** | **31,660** | **-** | **1,721** |
+| **Unique Total (`df_model`)** | **36,813** | **3,520** | **1,633** | **31,660** | **884** | **1,721** |
 
 ## Pipeline and multimodal architecture
 
@@ -44,9 +44,9 @@ flowchart TD
 
     E --> G["Text Branch (MAX_LEN = 64)"]
     F --> G
-    G --> G1["Frozen IndoBERT_BASE (64 x 768)"]
+    G --> G1["Frozen IndoBERT_BASE (64 x 768) & Partial FT Top-2"]
     G --> G2["Standard Embedding (dim 64 / 100 / 128)"]
-    G1 --> H["7 US Architectures (BO 10 trials + 5 runs) & Full-Train (Weighted CE / Focal Loss)"]
+    G1 --> H["7 US Architectures, Ordinal CORAL, Q&A Filter, & Full-Train (Weighted CE / Focal Loss)"]
     G2 --> H
 
     E --> J["Tabular Branch (20 features, fit on Train only)"]
@@ -57,13 +57,13 @@ flowchart TD
     H --> K1["Intermediate Fusion: Concatenate & Gated Multimodal Unit (GMU)"]
     J2 --> K1
 
-    H --> K2["Late Fusion & Ensemble (5-fold OOF GroupKFold on Val)"]
+    H --> K2["Late Fusion, Soft Voting, Stacking, & Temp Scaling (5-fold OOF GroupKFold)"]
     J1 --> K2
     Q["External Plug-in Slot: Qwen Predictions (val_probs_qwen_*.npy & test_probs_qwen_*.npy)"] -.-> K2
 
     K1 --> L["OOF Prior-Shift / Threshold Calibration"]
     K2 --> L
-    L --> M["Macro-F1 Evaluation, Bootstrap & McNemar Tests, t-SNE, & Label Noise Audit"]
+    L --> M["Macro-F1 Evaluation, Bootstrap & McNemar Tests, Noise & 110-Neutral Audit"]
 ```
 
 ## Repository structure
@@ -94,6 +94,7 @@ FP_DM_3/
     │   ├── tsne_3class_penultimate_test.png
     │   ├── ensemble_vs_fusion_calibration.png
     │   ├── ablation_3class_multimodal.png
+    │   ├── neutral_class_audit.png
     │   └── multimodal_3class_cm_prcurve.png
     ├── preds/
     │   ├── split_contract.npz
@@ -105,10 +106,14 @@ FP_DM_3/
         ├── paper_evaluation_3class_report.csv
         ├── best_hyperparameters_3class.csv
         ├── fulltrain_imbalance_comparison.csv
+        ├── ordinal_vs_ce_comparison.csv
+        ├── qa_filter_ablation.csv
         ├── ensemble_calibration_comparison.csv
         ├── statistical_significance_tests.csv
         ├── ablation_3class_summary.csv
-        └── audit_label_noise_comparison.csv
+        ├── audit_label_noise_comparison.csv
+        ├── neutral_class_error_audit.csv
+        └── neutral_class_subcategory_summary.csv
 ```
 
 ## Experiment results
@@ -142,20 +147,29 @@ Full evaluation results and optimal hyperparameters are saved in [`results/table
 
 ![Three-class t-SNE visualization for Standard Embedding and IndoBERT](results/figures/tsne_3class_bert_vs_embedding.png)
 
-### 2. Block 2: full-train (30,534 rows) and intermediate fusion
+### 2. Block 2 and follow-up text experiments: full-train, partial fine-tuning, CORAL, and Q&A filter
 
-Training on all 30,534 rows raises tabular LightGBM from `Macro-F1 = 0.3727` (US) to `0.4014` (Full-Train with `class_weight="balanced"`). On text, `Full-Train BERT-GRU-CNN` with Focal Loss reaches `Macro-F1 = 0.6163`, `Weighted-F1 = 0.8526`, and `PR-AUC = 0.6206`. For intermediate multimodal fusion on the undersampled split, Gated Multimodal Unit (`GMU`, `Macro-F1 = 0.6159`, `Balanced Acc = 0.6991`) outperforms Concatenate Fusion (`Macro-F1 = 0.6091`, `Balanced Acc = 0.6764`).
+Training on all 30,534 rows raises tabular LightGBM from `Macro-F1 = 0.3727` (US) to `0.4014` (Full-Train with `class_weight="balanced"`). On text, `Full-Train BERT-GRU-CNN` with Focal Loss reaches `Macro-F1 = 0.6163`, `Weighted-F1 = 0.8526`, and `PR-AUC = 0.6206`. For intermediate multimodal fusion on the undersampled split, Gated Multimodal Unit (`GMU`, `Macro-F1 = 0.6159`, `Balanced Acc = 0.6991`) beats Concatenate Fusion (`Macro-F1 = 0.6091`).
 
-| Full-Train Setup (30,534 Train) | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC | F1-Neg | F1-Neu | F1-Pos |
+Three follow-up text experiments in Section 7B test architectural and data-cleaning alternatives:
+
+1. Filtering pre-purchase Q&A rows (41 of 3,960 US training rows, 1.04%) lifts five-run single-model `BERT-CNN-LSTM` Macro-F1 from `0.6161 ± 0.0056` to **0.6213 ± 0.0094** on the full test set and **0.6226 ± 0.0096** on the Q&A-free test split (`Weighted-F1 = 0.8503`).
+2. Partial fine-tuning of IndoBERT (`layer.10` and `layer.11`, `lr = 2e-5`) gives the tightest run-to-run spread (`Macro-F1 = 0.6028 ± 0.0025`, `Balanced Acc = 0.6943`). After prior logit adjustment (`tau = 0.25`) on its five-run probability blend, it reaches `Macro-F1 = 0.6265` (`PR-AUC = 0.6202`).
+3. A cumulative CORAL ordinal head on Full-Train lowers rating distance error (`MAE = 0.1926`, `Accuracy = 0.8789`), though the middle neutral class collapses (`F1-Neutral = 0.0000`) under positive majority pressure. On the undersampled split (`Macro-F1 = 0.5918`, `QWK = 0.6823`), CORAL trails standard Cross-Entropy (`Macro-F1 = 0.6252`, `QWK = 0.7059`).
+
+| Full-Train & Follow-up Text Setup | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC | F1-Neg | F1-Neu | F1-Pos |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Full-Train BERT-LSTM-CNN (Weighted CE) | 0.6126 ± 0.0049 | 0.8501 ± 0.0087 | 0.6625 ± 0.0229 | 0.6108 ± 0.0072 | 0.7107 | 0.2166 | 0.9105 |
-| Full-Train BERT-LSTM-CNN (Focal Loss) | 0.6108 ± 0.0051 | 0.8445 ± 0.0153 | **0.6703 ± 0.0152** | 0.6093 ± 0.0085 | **0.7179** | 0.2116 | 0.9029 |
-| Full-Train BERT-GRU-CNN (Focal Loss) | **0.6163 ± 0.0102** | **0.8526 ± 0.0118** | 0.6666 ± 0.0195 | **0.6206 ± 0.0057** | 0.7058 | **0.2296** | **0.9136** |
+| Full-Train BERT-LSTM-CNN (Focal Loss) | 0.6108 ± 0.0051 | 0.8445 ± 0.0153 | 0.6703 ± 0.0152 | 0.6093 ± 0.0085 | **0.7179** | 0.2116 | 0.9029 |
+| Full-Train BERT-GRU-CNN (Focal Loss) | 0.6163 ± 0.0102 | **0.8526 ± 0.0118** | 0.6666 ± 0.0195 | **0.6206 ± 0.0057** | 0.7058 | 0.2296 | **0.9136** |
 | Full-Train GMU Multimodal (Focal Loss) | 0.6013 ± 0.0090 | 0.8349 ± 0.0114 | 0.6688 ± 0.0125 | 0.6021 ± 0.0111 | 0.6951 | 0.2141 | 0.8947 |
+| Partial Fine-Tune IndoBERT Top-2 (US) | 0.6028 ± 0.0025 | 0.8206 ± 0.0019 | **0.6943 ± 0.0064** | 0.6125 ± 0.0016 | 0.7129 | 0.2216 | 0.8740 |
+| Ordinal CORAL BERT-CNN-LSTM (US) | 0.5918 ± 0.0106 | 0.8451 ± 0.0103 | 0.6397 ± 0.0150 | 0.5893 ± 0.0064 | 0.7051 | 0.1617 | 0.9087 |
+| Q&A Filtered BERT-CNN-LSTM (US) | **0.6213 ± 0.0094** | 0.8494 ± 0.0072 | 0.6825 ± 0.0225 | 0.6101 ± 0.0043 | 0.7164 | **0.2400** | 0.9073 |
 
-### 3. Block 3: late fusion ensemble vs intermediate fusion, calibration, and significance tests
+### 3. Block 3: late fusion ensemble, temperature scaling, calibration, and significance tests
 
-Probability-level blending (Late Fusion and Multi-Model Ensemble) beats intermediate feature fusion. Late Fusion between `BERT-CNN-LSTM` (`w = 0.96`) and `LightGBM Full` (`w = 0.04`) reaches `Macro-F1 = 0.6235` before calibration and `0.6311` after calibration. Across validation folds (5-fold `StratifiedGroupKFold`), `ensemble_soft_voting` (`us_BERT__CNN-LSTM` weight `0.3999` + `us_BERT__GRU-CNN` weight `0.6001`) with OOF calibration multipliers `[0.55, 0.60, 1.00]` ranks highest on validation and reaches **0.6413** Macro-F1, **0.8691** Weighted-F1, and **0.8535** Accuracy on test, lifting `F1-Neutral` from `0.2446` to **0.2658**.
+Temperature scaling (`T = 0.677`) lowers OOF validation NLL of `ensemble_soft_voting` from `0.4884` to `0.4575`, whereas `Stacking LR` stays near `T = 0.951` (`0.5865` NLL), so meta-blending assigns `alpha_soft = 1.00`. Across 5-fold `StratifiedGroupKFold` on validation, `ensemble_soft_voting` (`bert_no_qa_us` weight `0.6299` + `us_BERT__GRU-CNN` weight `0.3701`) ranks highest (`OOF Val Macro-F1 = 0.6225`) and with OOF multipliers `[0.75, 0.65, 1.00]` reaches `Macro-F1 = 0.6387`, `Weighted-F1 = 0.8689`, `Accuracy = 0.8544`, and `PR-AUC = 0.6244`. In the per-model calibration table [`results/tables/ensemble_calibration_comparison.csv`](results/tables/ensemble_calibration_comparison.csv), calibrated `GMU US` (`[0.55, 0.75, 1.00]`) reaches `Macro-F1 = 0.6372` (`F1-Neutral = 0.2786`), while temperature-scaled `Stacking LR` reaches **0.6323** Macro PR-AUC.
 
 | Ablation Setup | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC | F1-Neg | F1-Neu | F1-Pos |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -164,16 +178,17 @@ Probability-level blending (Late Fusion and Multi-Model Ensemble) beats intermed
 | 02 Tabular-Only (LightGBM Full-Train) | 0.4014 ± 0.0049 | 0.6140 ± 0.0073 | 0.5213 ± 0.0096 | 0.4442 ± 0.0024 | 0.3748 | 0.1492 | 0.6802 |
 | 01 Text-Only (Embedding-LSTM-CNN US) | 0.5735 ± 0.0154 | 0.8020 ± 0.0193 | 0.6526 ± 0.0080 | 0.5815 ± 0.0073 | 0.6689 | 0.1916 | 0.8600 |
 | 01 Text-Only (BERT-CNN-LSTM US) | 0.6161 ± 0.0056 | 0.8407 ± 0.0067 | 0.6864 ± 0.0104 | 0.6106 ± 0.0069 | 0.7152 | 0.2360 | 0.8972 |
-| 01 Text-Only (Full-Train BERT-LSTM-CNN Focal) | 0.6108 ± 0.0051 | 0.8445 ± 0.0153 | 0.6703 ± 0.0152 | 0.6093 ± 0.0085 | 0.7179 | 0.2116 | 0.9029 |
+| 01 Text-Only (Q&A Filtered BERT-CNN-LSTM US) | 0.6213 ± 0.0094 | 0.8494 ± 0.0072 | 0.6825 ± 0.0225 | 0.6101 ± 0.0043 | 0.7164 | 0.2400 | 0.9073 |
+| 01 Text-Only (Full-Train BERT-GRU-CNN Focal) | 0.6163 ± 0.0102 | 0.8526 ± 0.0118 | 0.6666 ± 0.0195 | 0.6206 ± 0.0057 | 0.7058 | 0.2296 | 0.9136 |
 | 03 Intermediate (Concat BERT-CNN-LSTM US) | 0.6091 ± 0.0141 | 0.8355 ± 0.0224 | 0.6764 ± 0.0110 | 0.6106 ± 0.0060 | 0.7042 | 0.2303 | 0.8929 |
 | 03 Intermediate (GMU BERT-CNN-LSTM US) | 0.6159 ± 0.0135 | 0.8333 ± 0.0118 | 0.6991 ± 0.0134 | 0.6094 ± 0.0084 | 0.7232 | 0.2378 | 0.8868 |
-| 03 Intermediate (Full-Train GMU Focal) | 0.6013 ± 0.0090 | 0.8349 ± 0.0114 | 0.6688 ± 0.0125 | 0.6021 ± 0.0111 | 0.6951 | 0.2141 | 0.8947 |
-| 04 Late Fusion (Soft Voting Text + LightGBM) | 0.6235 | 0.8480 | 0.6908 | 0.6199 | 0.7314 | 0.2356 | 0.9036 |
-| 04 Ensemble (Multi-Model Soft Voting Raw) | 0.6293 | 0.8497 | 0.7011 | **0.6286** | **0.7395** | 0.2446 | 0.9037 |
-| 04 Ensemble (Stacking LR Raw) | 0.6100 | 0.8177 | **0.7173** | 0.6262 | 0.7308 | 0.2322 | 0.8669 |
-| 05 Final (`ensemble_soft_voting` + Calibration) | **0.6413** | **0.8691** | 0.6818 | **0.6286** | 0.7303 | **0.2658** | **0.9277** |
+| 04 Late Fusion (Soft Voting Text + LightGBM) | 0.6290 | 0.8499 | 0.6990 | 0.6248 | 0.7360 | 0.2463 | 0.9046 |
+| 04 Ensemble (Multi-Model Soft Voting Raw) | 0.6255 | 0.8506 | 0.6909 | 0.6235 | 0.7249 | 0.2444 | 0.9072 |
+| 04 Ensemble (Stacking LR + Temp Scaling Cal) | 0.6267 | 0.8376 | **0.7191** | **0.6323** | **0.7370** | **0.2542** | 0.8888 |
+| 04 Ensemble (Meta Soft+Stack Cal) | 0.6367 | 0.8637 | 0.6867 | 0.6245 | 0.7355 | 0.2537 | 0.9209 |
+| 05 Final (`ensemble_soft_voting` + Calibration) | **0.6387** | **0.8689** | 0.6805 | 0.6244 | 0.7365 | 0.2525 | **0.9272** |
 
-Statistical significance checks in [`results/tables/statistical_significance_tests.csv`](results/tables/statistical_significance_tests.csv) confirm McNemar significance for calibrated `ensemble_soft_voting` over both raw `ensemble_soft_voting` (`95 vs 18`, `p = 0.0000`) and single-model `BERT-CNN-LSTM (US)` (`101 vs 21`, `p = 0.0000`, Macro-F1 gain `+0.0161`, 95% bootstrap CI `[-0.0001, +0.0331]`).
+Statistical checks in [`results/tables/statistical_significance_tests.csv`](results/tables/statistical_significance_tests.csv) confirm McNemar significance for calibrated `ensemble_soft_voting` over both raw `ensemble_soft_voting` (`83 vs 11`, `p = 0.0000`) and `Frozen BERT (US)` (`101 vs 19`, `p = 0.0000`).
 
 ![Prior-shift calibration effect across fusion and ensemble setups](results/figures/ensemble_vs_fusion_calibration.png)
 
@@ -181,16 +196,22 @@ Statistical significance checks in [`results/tables/statistical_significance_tes
 
 ![Confusion matrix and PR curves of the final calibrated ensemble](results/figures/multimodal_3class_cm_prcurve.png)
 
-### 4. Block 4: label noise audit and error analysis
+### 4. Block 4: label noise audit and 110-sample neutral class audit
 
-Experiments compare training with and without samples flagged for rating-text conflicts (59 samples in Train US, 62 in Test). On the Concatenate Fusion model, error rate reaches 62.90% on noisy-labeled rows compared to 17.86% on clean rows. Evaluating calibrated `ensemble_soft_voting` on the clean 2,156-sample test subset raises Macro-F1 from 0.6413 to **0.6576** and Macro PR-AUC from 0.6286 to **0.6595**.
+On the Concatenate Fusion model, error rate reaches 62.90% on noisy-labeled rows compared to 17.86% on clean rows. Evaluating calibrated `ensemble_soft_voting` on the clean 2,156-sample test subset raises Macro-F1 from 0.6387 to **0.6546** and Macro PR-AUC from 0.6244 to **0.6545**.
 
-| Training Setup (Concatenate Fusion) | Test Split | Macro-F1 | Weighted-F1 | Balanced Acc | Macro PR-AUC |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| With Noisy Samples (Full Train) | Full Test | 0.6091 ± 0.0141 | 0.8355 | 0.6764 | 0.6106 |
-| Without Noisy Samples (Clean Train) | Full Test | 0.6064 ± 0.0133 | 0.8295 | 0.6846 | 0.6106 |
-| With Noisy Samples (Best Run) | Clean Test (No Noise) | **0.6333** | **0.8525** | 0.6934 | **0.6504** |
-| Without Noisy Samples (Clean Train) | Clean Test (No Noise) | 0.6225 ± 0.0137 | 0.8405 | **0.6935** | 0.6389 |
+A sub-category audit of all **110 `rating == 3` test samples** ([`results/tables/neutral_class_subcategory_summary.csv`](results/tables/neutral_class_subcategory_summary.csv)) explains the ceiling on `F1-Neutral`: **43.64%** (`48` reviews) are mixed-contrast reviews (`mixed_kontras`), where the final ensemble reaches `45.83%` recall, while **20.00%** (`22` reviews) contain purely positive praise (`positif_pelit_bintang`), with `17/22` predicted as positive. The rest split into `netral_lainnya` (`21.82%`), `pertanyaan_qa` (`5.45%`), `komplain_sungkan` (`4.55%`), and `noise_pendek` (`4.55%`).
+
+| Neutral Test Subcategory (`n = 110`) | Count | Share (%) | Pred Neg | Pred Neu (Correct) | Pred Pos | Subcategory Recall (%) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mixed_kontras` | 48 | 43.64% | 10 | 22 | 16 | 45.83% |
+| `netral_lainnya` | 24 | 21.82% | 8 | 10 | 6 | 41.67% |
+| `positif_pelit_bintang` | 22 | 20.00% | 3 | 2 | 17 | 9.09% |
+| `pertanyaan_qa` | 6 | 5.45% | 3 | 3 | 0 | **50.00%** |
+| `komplain_sungkan` | 5 | 4.55% | 2 | 1 | 2 | 20.00% |
+| `noise_pendek` | 5 | 4.55% | 2 | 0 | 3 | 0.00% |
+
+![Subcategory audit of 110 neutral test reviews](results/figures/neutral_class_audit.png)
 
 ## Plug-and-play Qwen backbone integration
 

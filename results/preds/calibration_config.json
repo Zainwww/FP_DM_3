@@ -1,65 +1,108 @@
 {
-  "us_BERT__CNN-LSTM": {
-    "multipliers": [
-      0.95,
-      0.9,
-      1.0
-    ],
-    "lam": 0.05,
-    "oof_val_macro_f1": 0.6116
+  "calibration": {
+    "us_BERT__CNN-LSTM": {
+      "multipliers": [
+        0.95,
+        0.9,
+        1.0
+      ],
+      "lam": 0.05,
+      "oof_val_macro_f1": 0.6116
+    },
+    "indobert_ft_top2_us": {
+      "multipliers": [
+        0.45,
+        0.5,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.6107
+    },
+    "ordinal_bert_us": {
+      "multipliers": [
+        0.9,
+        1.0,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.5743
+    },
+    "mm_concat_us": {
+      "multipliers": [
+        0.95,
+        0.85,
+        1.0
+      ],
+      "lam": 0.05,
+      "oof_val_macro_f1": 0.5966
+    },
+    "mm_gmu_us": {
+      "multipliers": [
+        0.55,
+        0.75,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.6072
+    },
+    "bert_lstm_cnn_full_wce": {
+      "multipliers": [
+        1.05,
+        1.05,
+        1.0
+      ],
+      "lam": 0.05,
+      "oof_val_macro_f1": 0.6241
+    },
+    "late_fusion_text_lgb": {
+      "multipliers": [
+        0.9,
+        0.85,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.6175
+    },
+    "ensemble_soft_voting": {
+      "multipliers": [
+        0.75,
+        0.65,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.6225
+    },
+    "ensemble_stacking_lr": {
+      "multipliers": [
+        0.75,
+        0.8,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.5929
+    },
+    "ensemble_stacking_ts": {
+      "multipliers": [
+        0.7,
+        0.7,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.59
+    },
+    "meta_soft_stack": {
+      "multipliers": [
+        0.75,
+        0.7,
+        1.0
+      ],
+      "lam": 0.02,
+      "oof_val_macro_f1": 0.6137
+    }
   },
-  "mm_concat_us": {
-    "multipliers": [
-      0.95,
-      0.85,
-      1.0
-    ],
-    "lam": 0.05,
-    "oof_val_macro_f1": 0.5983
-  },
-  "mm_gmu_us": {
-    "multipliers": [
-      0.55,
-      0.75,
-      1.0
-    ],
-    "lam": 0.02,
-    "oof_val_macro_f1": 0.6046
-  },
-  "bert_lstm_cnn_full_wce": {
-    "multipliers": [
-      1.05,
-      1.05,
-      1.0
-    ],
-    "lam": 0.1,
-    "oof_val_macro_f1": 0.6195
-  },
-  "late_fusion_text_lgb": {
-    "multipliers": [
-      0.7,
-      0.7,
-      1.0
-    ],
-    "lam": 0.02,
-    "oof_val_macro_f1": 0.6134
-  },
-  "ensemble_soft_voting": {
-    "multipliers": [
-      0.55,
-      0.6,
-      1.0
-    ],
-    "lam": 0.02,
-    "oof_val_macro_f1": 0.6306
-  },
-  "ensemble_stacking_lr": {
-    "multipliers": [
-      0.4,
-      0.5,
-      1.0
-    ],
-    "lam": 0.02,
-    "oof_val_macro_f1": 0.6068
+  "temperature_scaling": {
+    "soft_voting_T": 0.6767880383460515,
+    "stacking_T": 0.9506423639393383,
+    "meta_alpha_soft": 1.0
   }
 }
