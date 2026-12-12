@@ -1,0 +1,65 @@
+{
+  "us_BERT__CNN-LSTM": {
+    "multipliers": [
+      0.95,
+      0.9,
+      1.0
+    ],
+    "lam": 0.05,
+    "oof_val_macro_f1": 0.6116
+  },
+  "mm_concat_us": {
+    "multipliers": [
+      0.95,
+      0.85,
+      1.0
+    ],
+    "lam": 0.05,
+    "oof_val_macro_f1": 0.5983
+  },
+  "mm_gmu_us": {
+    "multipliers": [
+      0.55,
+      0.75,
+      1.0
+    ],
+    "lam": 0.02,
+    "oof_val_macro_f1": 0.6046
+  },
+  "bert_lstm_cnn_full_wce": {
+    "multipliers": [
+      1.05,
+      1.05,
+      1.0
+    ],
+    "lam": 0.1,
+    "oof_val_macro_f1": 0.6195
+  },
+  "late_fusion_text_lgb": {
+    "multipliers": [
+      0.7,
+      0.7,
+      1.0
+    ],
+    "lam": 0.02,
+    "oof_val_macro_f1": 0.6134
+  },
+  "ensemble_soft_voting": {
+    "multipliers": [
+      0.55,
+      0.6,
+      1.0
+    ],
+    "lam": 0.02,
+    "oof_val_macro_f1": 0.6306
+  },
+  "ensemble_stacking_lr": {
+    "multipliers": [
+      0.4,
+      0.5,
+      1.0
+    ],
+    "lam": 0.02,
+    "oof_val_macro_f1": 0.6068
+  }
+}

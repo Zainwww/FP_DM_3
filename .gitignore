@@ -19,6 +19,9 @@ models/
 *.bin
 *.npy
 *.npz
+!results/preds/*.npy
+!results/preds/*.npz
+results/checkpoints/
 results/*checkpoint*.json
 
 # Environment & IDE

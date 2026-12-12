@@ -1,0 +1,7 @@
+Perbandingan (A vs B),Delta Macro-F1 (B - A),95% CI Bootstrap,Bootstrap p-value,McNemar (A salah/B benar vs sebaliknya),McNemar p-value
+BERT-LSTM-CNN (US) vs Concat Fusion (US),-0.0006,"[-0.0185, +0.0172]",0.956,74 vs 88,0.3071
+Concat Fusion (US) vs GMU Fusion (US),-0.0029,"[-0.0212, +0.0151]",0.764,67 vs 75,0.5571
+BERT-LSTM-CNN (US) vs Best Full-Train,0.0049,"[-0.0127, +0.0227]",0.636,85 vs 42,0.0002
+Concat Fusion (US) vs Best Ensemble (Raw),0.0048,"[-0.0140, +0.0248]",0.608,101 vs 84,0.2394
+Best Ensemble (Raw) vs Best Ensemble (Calibrated),0.012,"[-0.0030, +0.0254]",0.124,95 vs 18,0.0
+BERT-LSTM-CNN (US) vs Best Ensemble (Calibrated),0.0161,"[-0.0001, +0.0331]",0.052,101 vs 21,0.0
